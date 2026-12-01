@@ -1,3 +1,11 @@
-output/
+# Python temporary files
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Generated artifacts
+output/
+*.bin
+.DS_Store

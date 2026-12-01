@@ -1,30 +1,104 @@
-# UVM Assembler and Interpreter
+# УВМ: ассемблер и интерпретатор — вариант №32
 
-Configuration Management — Practical Assignment 3
+Практическая работа по конфигурационному управлению. Язык разработки — **Python 3.10+** (только стандартная библиотека). Реализованы все пять этапов: промежуточный JSON, двоичный код, интерпретация с общей памятью, побитовое `НЕ`, обработка вектора из шести элементов.
 
-Variant: 32
+## Команды варианта
 
-## Description
+| Команда | Поле A (биты 0–5) | Поле B | Действие |
+| --- | ---: | --- | --- |
+| `LOAD_CONST B` | 31 | 6–35, 30 бит | `ACC = B` |
+| `READ_MEM B` | 55 | 6–20, 15 бит | `ACC = MEMORY[ACC + B]` |
+| `WRITE_MEM B` | 40 | 6–19, 14 бит | `MEMORY[B] = ACC` |
+| `BITWISE_NOT B` | 18 | 6–19, 14 бит | `MEMORY[B] = NOT MEMORY[ACC]` |
 
-This project implements an assembler and interpreter for an educational virtual machine (UVM).
+**Формат:** каждая команда занимает ровно **5 байт**; код A занимает младшие 6 бит, B сдвигается на 6 бит влево, порядок байтов — **little-endian**. При переводе проверяются действительные длины полей B. Все четыре двоичных эталона из задания проверяются автоматически:
 
-## Instruction Set
+```text
+LOAD_CONST 956  -> 0x1F 0xEF 0x00 0x00 0x00
+READ_MEM 330    -> 0xB7 0x52 0x00 0x00 0x00
+WRITE_MEM 36    -> 0x28 0x09 0x00 0x00 0x00
+BITWISE_NOT 76  -> 0x12 0x13 0x00 0x00 0x00
+```
 
-- LOAD_CONST (31) — load a constant into the accumulator.
-- READ_MEM (55) — read a value from memory.
-- WRITE_MEM (40) — write the accumulator to memory.
-- BITWISE_NOT (18) — perform bitwise NOT.
+**Принятые соглашения:** память — 65536 ячеек Python `int`, в одной памяти размещаются команды и данные. В задании не указан размер машинного слова для `НЕ`, поэтому результат определяется как беззнаковое 32-битное число: `(~x) & 0xFFFFFFFF`. Например, `NOT 0 = 4294967295`, `NOT 15 = 4294967280`. Это соглашение отражено в тестах. Команды выполняются последовательно, без ветвления. Диапазон дампа `[START, END)` включает START и не включает END.
 
-Each instruction occupies 5 bytes.
+## Как запустить (Windows)
 
-## Implementation
+Откройте терминал **в корне репозитория** и выполните:
 
-Python 3
+```powershell
+python -m unittest discover -s tests -v
+```
 
-## Project Stages
+Или двойным щелчком запустите `run.bat` из командной строки; для PowerShell доступен `./run.ps1` (если разрешено исполнение скриптов). На Linux/macOS используется `bash run.sh`. Дополнительные библиотеки устанавливать не нужно.
 
-1. Assembly language and intermediate representation
-2. Binary machine code generation
-3. Interpreter and memory operations
-4. Bitwise NOT operation
-5. Vector processing and testing
+## Ассемблер — этапы 1 и 2
+
+```powershell
+python src/assembler.py examples/stage1.asm output/stage1.bin --test
+```
+
+Параметры: путь к тексту ассемблера, путь к двоичному файлу, необязательный `--test` для печати **промежуточного представления в JSON** и последовательности байтов. В обычном режиме выводится размер `.bin` в байтах. Синтаксис команд — `LOAD_CONST 15`, `WRITE_MEM 300` и т. д., можно использовать комментарии `#` и числа с префиксом `0x`.
+
+## Интерпретатор — этапы 3 и 4
+
+```powershell
+python src/assembler.py examples/stage3.asm output/stage3.bin
+python src/interpreter.py output/stage3.bin output/stage3.json --range 300 401
+```
+
+В этом примере число 90 копируется из ячейки 300 в ячейку 400 через адресацию `ACC + B`. JSON-дамп `output/stage3.json` будет содержать адреса от 300 до 400 включительно.
+
+```powershell
+python src/assembler.py examples/stage4.asm output/stage4.bin
+python src/interpreter.py output/stage4.bin output/stage4.json --range 300 401
+```
+
+Здесь `MEMORY[300] = 18`, а `MEMORY[400] = 4294967277` (`0xFFFFFFED`). Аккумулятор при `BITWISE_NOT` остаётся адресом источника.
+
+## Тестовая задача — этап 5
+
+Обрабатывается **вектор длины 6**. Исходные элементы помещаются по адресам **300–305**, новый вектор формируется по адресам **400–405**. Поскольку УВМ не имеет ни циклов, ни переходов, операция `BITWISE_NOT` записана отдельно для каждого элемента. Три разных набора данных:
+
+| Программа | Входной вектор |
+| --- | --- |
+| `examples/stage5_1.asm` | `[15, 25, 26, 50, 51, 52]` |
+| `examples/stage5_2.asm` | `[0, 1, 2, 3, 4, 5]` |
+| `examples/stage5_3.asm` | `[255, 1024, 65535, 7, 42, 999]` |
+
+Пример запуска первого набора (замените `1` на `2` или `3` для остальных):
+
+```powershell
+python src/assembler.py examples/stage5_1.asm output/stage5_1.bin
+python src/interpreter.py output/stage5_1.bin output/stage5_1.json --range 300 406
+```
+
+В дампе сравните адреса **300–305** с **400–405**. Для первого набора результат `0xFFFFFFFF ^ x`:
+
+```text
+[4294967280, 4294967270, 4294967269,
+ 4294967245, 4294967244, 4294967243]
+```
+
+Файл `examples/stage5.asm` сохранён как совместимый с прежним именем пример первого набора.
+
+## Структура репозитория
+
+```text
+src/assembler.py         — чтение языка, IR и генерация бинарного файла
+src/interpreter.py       — декодирование и исполнение, дамп JSON
+tests/test_assembler.py  — тесты команд и двоичных эталонов
+tests/test_interpreter.py — тесты операций с памятью и трёх векторов
+examples/                — исходные программы для всех этапов
+run.sh, run.bat, run.ps1 — запуск автоматических проверок
+```
+
+## Что показать на защите
+
+1. `python -m unittest discover -s tests -v` — все тесты завершаются `OK`.
+2. `python src/assembler.py examples/stage1.asm output/stage1.bin --test` — правильные поля `A`, `B` и двоичный код для всех четырёх команд.
+3. `python src/assembler.py examples/stage5_1.asm output/stage5_1.bin` — двоичный файл из 24 команд, **120 байт**.
+4. `python src/interpreter.py output/stage5_1.bin output/stage5_1.json --range 300 406` — первый массив сохранён, шесть результатов в новом массиве.
+5. Аналогично запустить варианты `stage5_2.asm` и `stage5_3.asm`.
+
+Ошибки обрабатываются сообщениями об неизвестных командах, выходах за пределы битовых полей, памяти и диапазона дампа. Для проверки конфигурации предусмотрены docstrings, отдельная папка `tests`, кроссплатформенные скрипты, `.gitignore` и коммиты в формате Conventional/Scoped Commits.

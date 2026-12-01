@@ -1,153 +1,143 @@
+"""Interpreter for the five-byte UVM instruction set, variant 32.
+
+Program bytes and integer data cells share one addressable memory array.
+NOT results are represented as unsigned 32-bit values; the assignment does
+not specify a word width, so this choice is documented and tested explicitly.
+"""
+
 import argparse
 import json
 from pathlib import Path
 
-# Вариант 32
-COMMAND_SIZE = 5
-OPCODES = {
-    31: "LOAD_CONST",
-    55: "READ_MEM",
-    40: "WRITE_MEM",
-    18: "BITWISE_NOT",
-}
+try:
+    from .assembler import COMMANDS, INSTRUCTION_BYTES, OPCODE_BITS
+except ImportError:  # Running `python src/interpreter.py` directly is supported.
+    from assembler import COMMANDS, INSTRUCTION_BYTES, OPCODE_BITS
 
-def decode_instruction(data):
-    """Преобразует 5 байт в команду и операнд."""
-    if len(data) != COMMAND_SIZE:
-        raise ValueError("Команда должна занимать 5 байт")
 
-    number = int.from_bytes(data, byteorder="little")
+DEFAULT_MEMORY_SIZE = 65_536
+DEFAULT_DUMP_END = 100
+MIN_ADDRESS = 0
+EMPTY_REMAINDER = 0
+WORD_BITS = 32
+WORD_MASK = (1 << WORD_BITS) - 1
+OPCODE_MASK = (1 << OPCODE_BITS) - 1
+OPCODES = {spec["opcode"]: (name, spec["bits"]) for name, spec in COMMANDS.items()}
 
-    opcode = number & 0b111111
-    operand = number >> 6
 
+def decode_instruction(data: bytes) -> tuple[int, int]:
+    """Decode and validate the opcode and B operand from five bytes."""
+    if len(data) != INSTRUCTION_BYTES:
+        raise ValueError(f"Длина команды должна быть {INSTRUCTION_BYTES} байт")
+
+    word = int.from_bytes(data, byteorder="little", signed=False)
+    opcode = word & OPCODE_MASK
     if opcode not in OPCODES:
         raise ValueError(f"Неизвестный код операции: {opcode}")
 
+    name, width = OPCODES[opcode]
+    operand = word >> OPCODE_BITS
+    maximum = (1 << width) - 1
+    if operand > maximum:
+        raise ValueError(f"Операнд команды {name} не помещается в {width} бит")
     return opcode, operand
 
-class Interpreter:
-    def __init__(self, memory_size=65536):
-        # Общая память для команд и данных
-        self.memory = [0] * memory_size
 
-        # Регистр-аккумулятор
+class Interpreter:
+    """Execute sequential UVM instructions and retain the memory contents."""
+
+    def __init__(self, memory_size: int = DEFAULT_MEMORY_SIZE) -> None:
+        """Create zero-initialized memory and the accumulator register."""
+        if memory_size <= MIN_ADDRESS:
+            raise ValueError("Объём памяти должен быть положительным")
+        self.memory = [0] * memory_size
         self.accumulator = 0
 
-    def load_program(self, binary_data):
-        """Загружает машинный код в память."""
-        if len(binary_data) % COMMAND_SIZE != 0:
-            raise ValueError("Некорректный размер программы")
+    def check_address(self, address: int) -> None:
+        """Reject addresses outside the common program/data memory."""
+        if not MIN_ADDRESS <= address < len(self.memory):
+            raise ValueError(f"Адрес {address} выходит за границы памяти")
 
+    def load_program(self, binary_data: bytes) -> int:
+        """Load five-byte instructions into the low addresses of VM memory."""
+        if len(binary_data) % INSTRUCTION_BYTES != EMPTY_REMAINDER:
+            raise ValueError("Размер программы не кратен пяти байтам")
         if len(binary_data) > len(self.memory):
             raise ValueError("Программа не помещается в память")
 
-        for index, byte in enumerate(binary_data):
-            self.memory[index] = byte
+        for address, byte in enumerate(binary_data):
+            self.memory[address] = byte
+        return len(binary_data) // INSTRUCTION_BYTES
 
-        return len(binary_data) // COMMAND_SIZE
+    def execute(self, binary_data: bytes) -> list[int]:
+        """Fetch, decode and execute the instructions in sequential order.
 
-    def execute(self, binary_data):
-        """Выполняет команды программы по порядку."""
+        LOAD_CONST B: ACC <- B.
+        READ_MEM B: ACC <- MEMORY[ACC + B].
+        WRITE_MEM B: MEMORY[B] <- ACC.
+        BITWISE_NOT B: MEMORY[B] <- (~MEMORY[ACC]) & WORD_MASK.
+        """
         command_count = self.load_program(binary_data)
-
         for index in range(command_count):
-            position = index * COMMAND_SIZE
-
-            instruction = bytes(
-                self.memory[position:position + COMMAND_SIZE]
-            )
-
+            position = index * INSTRUCTION_BYTES
+            instruction = bytes(self.memory[position:position + INSTRUCTION_BYTES])
             opcode, operand = decode_instruction(instruction)
 
-            if opcode == 31:
-                # Загрузка константы в аккумулятор
+            if opcode == COMMANDS["LOAD_CONST"]["opcode"]:
                 self.accumulator = operand
-
-            elif opcode == 55:
-                # Чтение из памяти по адресу:
-                # аккумулятор + смещение
+            elif opcode == COMMANDS["READ_MEM"]["opcode"]:
                 address = self.accumulator + operand
                 self.check_address(address)
                 self.accumulator = self.memory[address]
-
-            elif opcode == 40:
-                # Запись аккумулятора в память
+            elif opcode == COMMANDS["WRITE_MEM"]["opcode"]:
                 self.check_address(operand)
                 self.memory[operand] = self.accumulator
-
-            elif opcode == 18:
-                # Побитовое НЕ над значением в памяти
-                address = self.accumulator
-                self.check_address(address)
-
-                self.memory[operand] = (
-                    ~self.memory[address]
-                ) & 0xFFFFFFFF
+            elif opcode == COMMANDS["BITWISE_NOT"]["opcode"]:
+                self.check_address(self.accumulator)
+                self.check_address(operand)
+                self.memory[operand] = (~self.memory[self.accumulator]) & WORD_MASK
 
         return self.memory
 
-    def check_address(self, address):
-        """Проверяет допустимость адреса."""
-        if not 0 <= address < len(self.memory):
-            raise ValueError(
-                f"Адрес {address} выходит за пределы памяти"
-            )
-
-    def save_dump(self, path, start, end):
-        """Сохраняет дамп выбранной области памяти в JSON."""
-        if not 0 <= start <= end <= len(self.memory):
-            raise ValueError("Некорректный диапазон памяти")
-
-        dump = {
-            str(address): self.memory[address]
-            for address in range(start, end)
-        }
-
-        output_path = Path(path)
-        output_path.parent.mkdir(
-            parents=True,
-            exist_ok=True
+    def save_dump(self, path: str | Path, start: int, end: int) -> None:
+        """Write a JSON object of addresses and values in the half-open range."""
+        if not MIN_ADDRESS <= start <= end <= len(self.memory):
+            raise ValueError("Некорректный диапазон дампа памяти")
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            json.dumps(
+                {str(index): self.memory[index] for index in range(start, end)},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
         )
 
-        output_path.write_text(
-            json.dumps(dump, ensure_ascii=False, indent=4),
-            encoding="utf-8"
-        )
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="UVM Interpreter, Variant 32"
-    )
-
-    parser.add_argument("binary", help="Binary program path")
-    parser.add_argument("dump", help="Memory dump JSON path")
+def main(argv: list[str] | None = None) -> None:
+    """Run a binary UVM program and save an address-range JSON dump."""
+    parser = argparse.ArgumentParser(description="Интерпретатор УВМ, вариант 32")
+    parser.add_argument("binary", help="Входной двоичный файл .bin")
+    parser.add_argument("dump", help="Выходной файл дампа .json")
     parser.add_argument(
-        "--range",
-        nargs=2,
-        type=int,
-        metavar=("START", "END"),
-        default=[0, 100],
-        help="Memory dump range"
+        "--range", nargs=2, type=int, metavar=("START", "END"),
+        default=[MIN_ADDRESS, DEFAULT_DUMP_END], help="Диапазон [START, END)"
     )
-
-    args = parser.parse_args()
+    arguments = parser.parse_args(argv)
 
     try:
-        binary_data = Path(args.binary).read_bytes()
-
+        binary = Path(arguments.binary).read_bytes()
         vm = Interpreter()
-        vm.execute(binary_data)
+        vm.execute(binary)
+        vm.save_dump(arguments.dump, *arguments.range)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"Ошибка интерпретатора: {exc}\n")
 
-        start, end = args.range
-        vm.save_dump(args.dump, start, end)
+    print("Программа выполнена успешно")
+    print(f"Аккумулятор: {vm.accumulator}")
+    print(f"Дамп памяти: {arguments.dump}")
 
-        print("Program executed successfully.")
-        print(f"Accumulator: {vm.accumulator}")
-        print(f"Memory dump saved: {args.dump}")
-
-    except (OSError, ValueError) as error:
-        parser.exit(1, f"Error: {error}\n")
 
 if __name__ == "__main__":
     main()

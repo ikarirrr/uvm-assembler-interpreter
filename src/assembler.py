@@ -1,155 +1,128 @@
+"""Assembler for educational virtual machine UVM, variant 32.
+
+Each instruction is encoded as five little-endian bytes: six low bits
+hold the opcode, followed by the unsigned operand field B.
+"""
+
 import argparse
 import json
 from pathlib import Path
 
-# Команды виртуальной машины, вариант 32
+
+INSTRUCTION_BYTES = 5
+OPCODE_BITS = 6
+MIN_OPERAND = 0
+EXPECTED_TOKENS = 2
+COMMENT_MARKER = "#"
+
+# B occupies bits 6..35, 6..20 or 6..19, depending on the opcode.
 COMMANDS = {
-    "LOAD_CONST": {"opcode": 31, "bits": 34},
+    "LOAD_CONST": {"opcode": 31, "bits": 30},
     "READ_MEM": {"opcode": 55, "bits": 15},
     "WRITE_MEM": {"opcode": 40, "bits": 14},
     "BITWISE_NOT": {"opcode": 18, "bits": 14},
 }
 
-def translate(source):
-    """
-    Перевод текста программы в промежуточное представление.
+
+def translate(source: str) -> list[dict[str, int | str]]:
+    """Parse source text into a JSON-compatible intermediate representation.
+
+    Empty lines and #-comments are ignored. Each instruction consists of
+    an opcode mnemonic and one non-negative decimal/hex/binary operand.
     """
     instructions = []
-
-    for line_number, line in enumerate(source.splitlines(), 1):
-        line = line.split("#", 1)[0].strip()
-
+    for line_number, original_line in enumerate(source.splitlines(), start=1):
+        line = original_line.split(COMMENT_MARKER, maxsplit=1)[0].strip()
         if not line:
             continue
 
-        parts = line.split()
-
-        if len(parts) != 2:
+        tokens = line.split()
+        if len(tokens) != EXPECTED_TOKENS:
             raise ValueError(
-                f"Строка {line_number}: ожидается команда и число"
+                f"Строка {line_number}: ожидаются название команды и операнд"
             )
 
-        command, value_text = parts
+        command, operand_text = tokens
         command = command.upper()
-
         if command not in COMMANDS:
-            raise ValueError(
-                f"Строка {line_number}: неизвестная команда {command}"
-            )
+            raise ValueError(f"Строка {line_number}: неизвестная команда {command}")
 
         try:
-            value = int(value_text, 0)
-        except ValueError:
+            # Base 0 accepts prefixes 0x/0b/0o; ordinary digits are decimal.
+            operand = int(operand_text, 0) if operand_text.lower().startswith(
+                ("0x", "0b", "0o")
+            ) else int(operand_text, 10)
+        except ValueError as exc:
             raise ValueError(
-                f"Строка {line_number}: неверное число {value_text}"
-            )
+                f"Строка {line_number}: некорректный операнд {operand_text}"
+            ) from exc
 
-        bits = COMMANDS[command]["bits"]
-
-        if not 0 <= value < 2 ** bits:
+        field_bits = COMMANDS[command]["bits"]
+        maximum = (1 << field_bits) - 1
+        if not MIN_OPERAND <= operand <= maximum:
             raise ValueError(
-                f"Строка {line_number}: число не помещается "
-                f"в поле размером {bits} бит"
+                f"Строка {line_number}: значение B={operand} вне диапазона "
+                f"0..{maximum} ({field_bits} бит)"
             )
 
         instructions.append({
             "command": command,
             "A": COMMANDS[command]["opcode"],
-            "B": value
+            "B": operand,
         })
-
     return instructions
 
-def encode_instruction(instruction):
-    """
-    Кодирование одной команды в 5 байт.
 
-    Биты 0-5: код операции A.
-    Биты 6-39: значение B.
-    """
+def encode_instruction(instruction: dict[str, int | str]) -> bytes:
+    """Encode a validated intermediate command into exactly five bytes."""
+    name = instruction["command"]
+    if name not in COMMANDS:
+        raise ValueError(f"Неизвестная команда: {name}")
+
     opcode = instruction["A"]
-    value = instruction["B"]
+    operand = instruction["B"]
+    spec = COMMANDS[name]
+    maximum = (1 << spec["bits"]) - 1
+    if opcode != spec["opcode"] or not MIN_OPERAND <= operand <= maximum:
+        raise ValueError(f"Некорректное промежуточное представление: {instruction}")
 
-    # Объединяем поля A и B
-    machine_code = opcode | (value << 6)
+    word = opcode | (operand << OPCODE_BITS)
+    return word.to_bytes(INSTRUCTION_BYTES, byteorder="little", signed=False)
 
-    # Преобразуем число в 5 байт
-    return machine_code.to_bytes(5, byteorder="little")
 
-def assemble(instructions):
-    """
-    Перевод всех команд в машинный код.
-    """
-    result = bytearray()
+def assemble(instructions: list[dict[str, int | str]]) -> bytes:
+    """Concatenate encoded UVM commands into a binary program."""
+    return b"".join(encode_instruction(item) for item in instructions)
 
-    for instruction in instructions:
-        result.extend(encode_instruction(instruction))
 
-    return bytes(result)
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="UVM Assembler, Variant 32"
-    )
-
+def main(argv: list[str] | None = None) -> None:
+    """Run the assembler CLI and optionally show the intermediate JSON."""
+    parser = argparse.ArgumentParser(description="Ассемблер УВМ, вариант 32")
+    parser.add_argument("source", help="Путь к исходному файлу .asm")
+    parser.add_argument("output", help="Путь к выходному файлу .bin")
     parser.add_argument(
-        "source",
-        help="Path to assembly source file"
+        "--test", action="store_true", help="Показать JSON и машинные байты"
     )
-
-    parser.add_argument(
-        "output",
-        nargs="?",
-        help="Path to binary output file"
-    )
-
-    parser.add_argument(
-        "--test",
-        action="store_true",
-        help="Print intermediate representation and bytes"
-    )
-
-    args = parser.parse_args()
+    arguments = parser.parse_args(argv)
 
     try:
-        source_path = Path(args.source)
-        source = source_path.read_text(encoding="utf-8")
-
-        # Этап 1: промежуточное представление
+        source = Path(arguments.source).read_text(encoding="utf-8")
         instructions = translate(source)
+        binary = assemble(instructions)
+        destination = Path(arguments.output)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(binary)
+    except (OSError, ValueError, OverflowError) as exc:
+        parser.exit(1, f"Ошибка ассемблера: {exc}\n")
 
-        # Этап 2: машинный код
-        machine_code = assemble(instructions)
+    print(f"Двоичный файл: {destination}")
+    print(f"Размер двоичного файла: {len(binary)} байт")
+    if arguments.test:
+        print("Промежуточное представление (JSON):")
+        print(json.dumps(instructions, ensure_ascii=False, indent=2))
+        print("Машинный код:")
+        print(" ".join(f"0x{byte:02X}" for byte in binary))
 
-        if args.output:
-            output_path = Path(args.output)
-
-            output_path.parent.mkdir(
-                parents=True,
-                exist_ok=True
-            )
-
-            output_path.write_bytes(machine_code)
-
-            print(f"Binary file saved: {output_path}")
-
-        print(f"Binary size: {len(machine_code)} bytes")
-
-        if args.test:
-            print("\nIntermediate representation:")
-            print(json.dumps(
-                instructions,
-                ensure_ascii=False,
-                indent=4
-            ))
-
-            print("\nMachine code:")
-            print(" ".join(
-                f"0x{byte:02X}" for byte in machine_code
-            ))
-
-    except (ValueError, OSError, OverflowError) as error:
-        parser.exit(1, f"Error: {error}\n")
 
 if __name__ == "__main__":
     main()

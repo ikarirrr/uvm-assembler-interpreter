@@ -1,27 +1,98 @@
-# Stage 5, input vector 1: [15, 25, 26, 50, 51, 52].
-# Input occupies 300..305; output occupies 400..405.
-LOAD_CONST 15
-WRITE_MEM 300
-LOAD_CONST 25
-WRITE_MEM 301
-LOAD_CONST 26
-WRITE_MEM 302
-LOAD_CONST 50
-WRITE_MEM 303
-LOAD_CONST 51
-WRITE_MEM 304
-LOAD_CONST 52
-WRITE_MEM 305
-
-LOAD_CONST 300
-BITWISE_NOT 400
-LOAD_CONST 301
-BITWISE_NOT 401
-LOAD_CONST 302
-BITWISE_NOT 402
-LOAD_CONST 303
-BITWISE_NOT 403
-LOAD_CONST 304
-BITWISE_NOT 404
-LOAD_CONST 305
-BITWISE_NOT 405
+[
+  {
+    "command": "LOAD_CONST",
+    "B": 15
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 300
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 25
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 301
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 26
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 302
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 50
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 303
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 51
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 304
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 52
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 305
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 300
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 400
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 301
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 401
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 302
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 402
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 303
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 403
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 304
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 404
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 305
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 405
+  }
+]

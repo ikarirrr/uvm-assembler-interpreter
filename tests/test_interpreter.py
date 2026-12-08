@@ -9,10 +9,18 @@ from src.assembler import assemble, translate
 from src.interpreter import Interpreter, WORD_MASK, decode_instruction, main
 
 
+def source_json(source: str) -> str:
+    """Convert compact test fixtures into JSON source."""
+    if source.lstrip().startswith("["):
+        return source
+    items = [line.split() for line in source.splitlines() if line.strip()]
+    return json.dumps([{"command": name, "B": int(b)} for name, b in items])
+
+
 def run_program(source: str) -> Interpreter:
     """Assemble text and execute it in a fresh virtual machine."""
     vm = Interpreter()
-    vm.execute(assemble(translate(source)))
+    vm.execute(assemble(translate(source_json(source))))
     return vm
 
 
@@ -34,7 +42,7 @@ class TestInterpreter(unittest.TestCase):
 
     def test_shared_code_and_data_memory(self):
         """The program itself occupies the first memory cells."""
-        binary = assemble(translate("LOAD_CONST 956"))
+        binary = assemble(translate(source_json("LOAD_CONST 956")))
         vm = Interpreter()
         vm.execute(binary)
         self.assertEqual(vm.memory[:5], list(binary))
@@ -72,7 +80,7 @@ class TestInterpreter(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_program("LOAD_CONST 65536\nBITWISE_NOT 50")
         with self.assertRaises(ValueError):
-            Interpreter(memory_size=100).execute(assemble(translate("WRITE_MEM 100")))
+            Interpreter(memory_size=100).execute(assemble(translate(source_json("WRITE_MEM 100"))))
 
     def test_invalid_program_and_dump_range(self):
         """Check program capacity and half-open JSON dump ranges."""
@@ -97,16 +105,16 @@ class TestInterpreter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "program.bin"
             dump = Path(directory) / "dump.json"
-            binary.write_bytes(assemble(translate("LOAD_CONST 60\nWRITE_MEM 200")))
+            binary.write_bytes(assemble(translate(source_json("LOAD_CONST 60\nWRITE_MEM 200"))))
             main([str(binary), str(dump), "--range", "200", "201"])
             self.assertEqual(json.loads(dump.read_text(encoding="utf-8")), {"200": 60})
 
     def test_stage3_copy(self):
-        """Copy one source memory cell into a different cell."""
-        program = "LOAD_CONST 90\nWRITE_MEM 300\nLOAD_CONST 290\nREAD_MEM 10\nWRITE_MEM 400"
-        vm = run_program(program)
-        self.assertEqual(vm.memory[300], 90)
-        self.assertEqual(vm.memory[400], 90)
+        """Copy an entire array to another address."""
+        path = Path(__file__).resolve().parents[1] / "examples/stage3.asm"
+        vm = run_program(path.read_text(encoding="utf-8"))
+        self.assertEqual(vm.memory[300:303], [90, 91, 92])
+        self.assertEqual(vm.memory[400:403], [90, 91, 92])
 
     def test_stage5_three_vectors(self):
         """Each of the three six-element source arrays is inverted correctly."""

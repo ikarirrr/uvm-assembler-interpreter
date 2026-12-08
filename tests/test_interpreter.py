@@ -33,7 +33,8 @@ class TestInterpreter(unittest.TestCase):
 
     def test_write_memory(self):
         """WRITE_MEM uses field B as its destination address."""
-        self.assertEqual(run_program("LOAD_CONST 40\nWRITE_MEM 36").memory[36], 40)
+        vm = run_program("LOAD_CONST 40\nWRITE_MEM 36")
+        self.assertEqual(vm.memory[36], 40)
 
     def test_read_memory_with_offset(self):
         """READ_MEM addresses the sum of ACC and its displacement B."""
@@ -80,7 +81,8 @@ class TestInterpreter(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_program("LOAD_CONST 65536\nBITWISE_NOT 50")
         with self.assertRaises(ValueError):
-            Interpreter(memory_size=100).execute(assemble(translate(source_json("WRITE_MEM 100"))))
+            binary = assemble(translate(source_json("WRITE_MEM 100")))
+            Interpreter(memory_size=100).execute(binary)
 
     def test_invalid_program_and_dump_range(self):
         """Check program capacity and half-open JSON dump ranges."""
@@ -105,9 +107,11 @@ class TestInterpreter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "program.bin"
             dump = Path(directory) / "dump.json"
-            binary.write_bytes(assemble(translate(source_json("LOAD_CONST 60\nWRITE_MEM 200"))))
+            source = source_json("LOAD_CONST 60\nWRITE_MEM 200")
+            binary.write_bytes(assemble(translate(source)))
             main([str(binary), str(dump), "--range", "200", "201"])
-            self.assertEqual(json.loads(dump.read_text(encoding="utf-8")), {"200": 60})
+            self.assertEqual(json.loads(dump.read_text(encoding="utf-8")),
+                             {"200": 60})
 
     def test_stage3_copy(self):
         """Copy an entire array to another address."""
@@ -126,10 +130,12 @@ class TestInterpreter(unittest.TestCase):
         directory = Path(__file__).resolve().parents[1] / "examples"
         for number, values in examples:
             with self.subTest(example=number):
-                program = (directory / f"stage5_{number}.asm").read_text(encoding="utf-8")
+                path = directory / f"stage5_{number}.asm"
+                program = path.read_text(encoding="utf-8")
                 vm = run_program(program)
                 self.assertEqual(vm.memory[300:306], values)
-                self.assertEqual(vm.memory[400:406], [WORD_MASK ^ value for value in values])
+                expected = [WORD_MASK ^ value for value in values]
+                self.assertEqual(vm.memory[400:406], expected)
                 self.assertEqual(vm.accumulator, 305)
 
 

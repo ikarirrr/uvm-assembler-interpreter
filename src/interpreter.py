@@ -11,7 +11,7 @@ from pathlib import Path
 
 try:
     from .assembler import COMMANDS, INSTRUCTION_BYTES, OPCODE_BITS
-except ImportError:  # Running `python src/interpreter.py` directly is supported.
+except ImportError:
     from assembler import COMMANDS, INSTRUCTION_BYTES, OPCODE_BITS
 
 
@@ -22,7 +22,9 @@ EMPTY_REMAINDER = 0
 WORD_BITS = 32
 WORD_MASK = (1 << WORD_BITS) - 1
 OPCODE_MASK = (1 << OPCODE_BITS) - 1
-OPCODES = {spec["opcode"]: (name, spec["bits"]) for name, spec in COMMANDS.items()}
+OPCODES = {
+    spec["opcode"]: (name, spec["bits"]) for name, spec in COMMANDS.items()
+}
 
 
 def decode_instruction(data: bytes) -> tuple[int, int]:
@@ -80,7 +82,8 @@ class Interpreter:
         command_count = self.load_program(binary_data)
         for index in range(command_count):
             position = index * INSTRUCTION_BYTES
-            instruction = bytes(self.memory[position:position + INSTRUCTION_BYTES])
+            end = position + INSTRUCTION_BYTES
+            instruction = bytes(self.memory[position:end])
             opcode, operand = decode_instruction(instruction)
 
             if opcode == COMMANDS["LOAD_CONST"]["opcode"]:
@@ -95,12 +98,13 @@ class Interpreter:
             elif opcode == COMMANDS["BITWISE_NOT"]["opcode"]:
                 self.check_address(self.accumulator)
                 self.check_address(operand)
-                self.memory[operand] = (~self.memory[self.accumulator]) & WORD_MASK
+                value = self.memory[self.accumulator]
+                self.memory[operand] = (~value) & WORD_MASK
 
         return self.memory
 
     def save_dump(self, path: str | Path, start: int, end: int) -> None:
-        """Write a JSON object of addresses and values in the half-open range."""
+        """Write addresses and values in the half-open range as JSON."""
         if not MIN_ADDRESS <= start <= end <= len(self.memory):
             raise ValueError("Некорректный диапазон дампа памяти")
         destination = Path(path)
@@ -117,7 +121,9 @@ class Interpreter:
 
 def main(argv: list[str] | None = None) -> None:
     """Run a binary UVM program and save an address-range JSON dump."""
-    parser = argparse.ArgumentParser(description="Интерпретатор УВМ, вариант 32")
+    parser = argparse.ArgumentParser(
+        description="Интерпретатор УВМ, вариант 32"
+    )
     parser.add_argument("binary", help="Входной двоичный файл .bin")
     parser.add_argument("dump", help="Выходной файл дампа .json")
     parser.add_argument(

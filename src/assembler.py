@@ -12,10 +12,7 @@ from pathlib import Path
 INSTRUCTION_BYTES = 5
 OPCODE_BITS = 6
 MIN_OPERAND = 0
-EXPECTED_TOKENS = 2
-COMMENT_MARKER = "#"
 
-# B occupies bits 6..35, 6..20 or 6..19, depending on the opcode.
 COMMANDS = {
     "LOAD_CONST": {"opcode": 31, "bits": 30},
     "READ_MEM": {"opcode": 55, "bits": 15},
@@ -24,53 +21,26 @@ COMMANDS = {
 }
 
 
+def parse_item(item: dict) -> dict:
+    """Validate a JSON instruction and produce fields A and B."""
+    if not isinstance(item, dict) or set(item) != {"command", "B"}:
+        raise ValueError("Ожидаются поля command и B")
+    name, operand = item["command"], item["B"]
+    if not isinstance(name, str) or name not in COMMANDS:
+        raise ValueError("Неизвестная команда")
+    spec = COMMANDS[name]
+    maximum = (1 << spec["bits"]) - 1
+    if type(operand) is not int or not MIN_OPERAND <= operand <= maximum:
+        raise ValueError("Некорректный операнд B")
+    return {"command": name, "A": spec["opcode"], "B": operand}
+
+
 def translate(source: str) -> list[dict[str, int | str]]:
-    """Parse source text into a JSON-compatible intermediate representation.
-
-    Empty lines and #-comments are ignored. Each instruction consists of
-    an opcode mnemonic and one non-negative decimal/hex/binary operand.
-    """
-    instructions = []
-    for line_number, original_line in enumerate(source.splitlines(), start=1):
-        line = original_line.split(COMMENT_MARKER, maxsplit=1)[0].strip()
-        if not line:
-            continue
-
-        tokens = line.split()
-        if len(tokens) != EXPECTED_TOKENS:
-            raise ValueError(
-                f"Строка {line_number}: ожидаются название команды и операнд"
-            )
-
-        command, operand_text = tokens
-        command = command.upper()
-        if command not in COMMANDS:
-            raise ValueError(f"Строка {line_number}: неизвестная команда {command}")
-
-        try:
-            # Base 0 accepts prefixes 0x/0b/0o; ordinary digits are decimal.
-            operand = int(operand_text, 0) if operand_text.lower().startswith(
-                ("0x", "0b", "0o")
-            ) else int(operand_text, 10)
-        except ValueError as exc:
-            raise ValueError(
-                f"Строка {line_number}: некорректный операнд {operand_text}"
-            ) from exc
-
-        field_bits = COMMANDS[command]["bits"]
-        maximum = (1 << field_bits) - 1
-        if not MIN_OPERAND <= operand <= maximum:
-            raise ValueError(
-                f"Строка {line_number}: значение B={operand} вне диапазона "
-                f"0..{maximum} ({field_bits} бит)"
-            )
-
-        instructions.append({
-            "command": command,
-            "A": COMMANDS[command]["opcode"],
-            "B": operand,
-        })
-    return instructions
+    """Parse a JSON array of instructions into intermediate fields."""
+    items = json.loads(source)
+    if not isinstance(items, list):
+        raise ValueError("Ожидается массив JSON")
+    return [parse_item(item) for item in items]
 
 
 def encode_instruction(instruction: dict[str, int | str]) -> bytes:
@@ -84,7 +54,7 @@ def encode_instruction(instruction: dict[str, int | str]) -> bytes:
     spec = COMMANDS[name]
     maximum = (1 << spec["bits"]) - 1
     if opcode != spec["opcode"] or not MIN_OPERAND <= operand <= maximum:
-        raise ValueError(f"Некорректное промежуточное представление: {instruction}")
+        raise ValueError("Некорректное промежуточное представление")
 
     word = opcode | (operand << OPCODE_BITS)
     return word.to_bytes(INSTRUCTION_BYTES, byteorder="little", signed=False)

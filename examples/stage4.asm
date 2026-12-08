@@ -1,5 +1,18 @@
-# Stage 4: calculate bitwise NOT from memory[300] into memory[400].
-LOAD_CONST 18
-WRITE_MEM 300
-LOAD_CONST 300
-BITWISE_NOT 400
+[
+  {
+    "command": "LOAD_CONST",
+    "B": 18
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 300
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 300
+  },
+  {
+    "command": "BITWISE_NOT",
+    "B": 400
+  }
+]

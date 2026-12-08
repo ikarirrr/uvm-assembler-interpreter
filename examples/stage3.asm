@@ -1,6 +1,62 @@
-# Stage 3: copy a value from memory address 300 to address 400.
-LOAD_CONST 90
-WRITE_MEM 300
-LOAD_CONST 290
-READ_MEM 10
-WRITE_MEM 400
+[
+  {
+    "command": "LOAD_CONST",
+    "B": 90
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 300
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 91
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 301
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 92
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 302
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 290
+  },
+  {
+    "command": "READ_MEM",
+    "B": 10
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 400
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 290
+  },
+  {
+    "command": "READ_MEM",
+    "B": 11
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 401
+  },
+  {
+    "command": "LOAD_CONST",
+    "B": 290
+  },
+  {
+    "command": "READ_MEM",
+    "B": 12
+  },
+  {
+    "command": "WRITE_MEM",
+    "B": 402
+  }
+]
